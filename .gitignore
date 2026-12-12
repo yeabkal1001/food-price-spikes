@@ -1,0 +1,18 @@
+# Python environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local source CSVs and generated DuckDB database (keep out of Git)
+data/raw/*.csv
+*.duckdb
+*.duckdb.wal
+
+# Notebook & editor runtime files
+.ipynb_checkpoints/
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
