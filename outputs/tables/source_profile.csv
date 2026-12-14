@@ -1,0 +1,16 @@
+measure,value
+price_rows,66125
+price_columns,16
+market_reference_rows,327
+price_markets,129
+commodities_all_categories,96
+food_commodities,89
+actual_rows,64286
+actual_food_rows,61399
+actual_food_retail_rows,52245
+date_min,2000-01-15
+date_max,2026-09-15
+source_grain_duplicate_rows,0
+unmatched_market_ids,0
+nonpositive_prices,0
+priceflag_actual_aggregate_rows,300
