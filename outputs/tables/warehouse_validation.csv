@@ -1,0 +1,13 @@
+check,value
+raw price rows,66125.0
+fact price rows,66125.0
+date dimension days,9741.0
+market dimension rows,327.0
+commodity dimension rows,96.0
+unit dimension rows,7.0
+price type dimension rows,2.0
+fact grain duplicate groups,0.0
+declared primary key constraints,6.0
+unmatched price market IDs,0.0
+sum(price) reconciliation,-1.3113021850585938e-06
+sum(usdprice) reconciliation,-1.210719347000122e-08
