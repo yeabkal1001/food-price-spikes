@@ -47,28 +47,57 @@ def filter_primary_retail_food(prices: pd.DataFrame) -> pd.DataFrame:
 
 
 def compare_pandas_polars_counts(
-    prices_pd: pd.DataFrame, price_path: Path = PRICE_FILE
+    prices_pd: pd.DataFrame,
+    price_path: Path = PRICE_FILE,
+    table_dir: Path = TABLE_DIR,
 ) -> pd.DataFrame:
-    """Compare category x priceflag grouped counts across Pandas and Polars."""
+    """Compare category x priceflag grouped counts across Pandas and Polars with explicit null buckets."""
+    table_dir.mkdir(parents=True, exist_ok=True)
     prices_pl = pl.read_csv(price_path, try_parse_dates=True)
     assert prices_pl.height == len(prices_pd)
+    assert prices_pl.get_column("market_id").n_unique() == prices_pd["market_id"].nunique()
+    assert prices_pl.get_column("commodity_id").n_unique() == prices_pd["commodity_id"].nunique()
 
-    pd_counts = (
-        prices_pd.groupby(["category", "priceflag"])
+    polars_rows = (
+        prices_pl.with_columns(
+            [
+                pl.col("category").cast(pl.String).fill_null("__MISSING__"),
+                pl.col("priceflag").cast(pl.String).fill_null("__MISSING__"),
+            ]
+        )
+        .group_by(["category", "priceflag"])
+        .agg(pl.len().alias("records"))
+        .sort(["category", "priceflag"])
+        .to_dicts()
+    )
+    polars_df = pd.DataFrame(polars_rows).sort_values(["category", "priceflag"]).reset_index(drop=True)
+    polars_df["records"] = polars_df["records"].astype("int64")
+
+    pandas_df = (
+        prices_pd.assign(
+            category=prices_pd["category"].fillna("__MISSING__").astype(str),
+            priceflag=prices_pd["priceflag"].fillna("__MISSING__").astype(str),
+        )
+        .groupby(["category", "priceflag"], dropna=False)
         .size()
-        .rename("records_pandas")
+        .rename("records")
         .reset_index()
         .sort_values(["category", "priceflag"])
         .reset_index(drop=True)
     )
-    pl_counts = (
-        prices_pl.group_by(["category", "priceflag"])
-        .agg(pl.len().alias("records_polars"))
-        .sort(["category", "priceflag"])
-        .to_pandas()
+    pandas_df["records"] = pandas_df["records"].astype("int64")
+
+    merged = pandas_df.merge(
+        polars_df,
+        on=["category", "priceflag"],
+        how="outer",
+        suffixes=("_pandas", "_polars"),
+        validate="one_to_one",
     )
-    assert pd_counts["records_pandas"].tolist() == pl_counts["records_polars"].tolist()
-    return pd_counts.assign(records_polars=pl_counts["records_polars"])
+    merged["counts_match"] = merged["records_pandas"].eq(merged["records_polars"])
+    assert merged["counts_match"].all(), merged.loc[~merged["counts_match"]]
+    merged.to_csv(table_dir / "polars_pandas_category_flag_counts.csv", index=False)
+    return merged
 
 
 def summarize_prices_by_unit(food: pd.DataFrame, table_dir: Path = TABLE_DIR) -> pd.DataFrame:
@@ -102,8 +131,9 @@ def main() -> None:
     unit_profile = summarize_prices_by_unit(food)
     print("FILTER RECONCILIATION")
     print(reconciliation.to_string(index=False))
-    print(f"\nPolars vs Pandas grouped groups checked: {len(parity)}")
-    print("\nPrice summary by unit (rows):", len(unit_profile))
+    print("\nPOLARS VS PANDAS PARITY:")
+    print(parity.to_string(index=False))
+    print("\nPrice summary by unit rows:", len(unit_profile))
 
 
 if __name__ == "__main__":
