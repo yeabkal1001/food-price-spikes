@@ -1,9 +1,37 @@
-"""Initial exploratory checks on units, categories, and price dispersion."""
+"""Exploratory data analysis and preparation checks using Pandas and Polars."""
 
 from pathlib import Path
 import pandas as pd
+import polars as pl
 
-from src.source_audit import TABLE_DIR, load_raw_tables
+from src.source_audit import PRICE_FILE, TABLE_DIR, load_raw_tables
+
+
+def build_filter_reconciliation(prices: pd.DataFrame, table_dir: Path = TABLE_DIR) -> pd.DataFrame:
+    """Count surviving rows at each explicit population-selection rule."""
+    table_dir.mkdir(parents=True, exist_ok=True)
+    food_mask = prices["category"].str.casefold().ne("non-food")
+    actual_mask = prices["priceflag"].eq("actual")
+    retail_mask = prices["pricetype"].eq("Retail")
+    etb_mask = prices["currency"].eq("ETB")
+    positive_mask = prices["price"].gt(0)
+
+    reconciliation = pd.DataFrame(
+        [
+            ("All source price records", len(prices)),
+            ("Exact actual flag", int(actual_mask.sum())),
+            ("Actual food (non-food excluded)", int((actual_mask & food_mask).sum())),
+            ("Actual food retail", int((actual_mask & food_mask & retail_mask).sum())),
+            ("Actual food retail ETB", int((actual_mask & food_mask & retail_mask & etb_mask).sum())),
+            (
+                "Primary sample: positive price",
+                int((actual_mask & food_mask & retail_mask & etb_mask & positive_mask).sum()),
+            ),
+        ],
+        columns=["scope_step", "rows"],
+    )
+    reconciliation.to_csv(table_dir / "filter_reconciliation.csv", index=False)
+    return reconciliation
 
 
 def filter_primary_retail_food(prices: pd.DataFrame) -> pd.DataFrame:
@@ -16,6 +44,31 @@ def filter_primary_retail_food(prices: pd.DataFrame) -> pd.DataFrame:
         & prices["price"].gt(0)
     )
     return prices.loc[mask].copy()
+
+
+def compare_pandas_polars_counts(
+    prices_pd: pd.DataFrame, price_path: Path = PRICE_FILE
+) -> pd.DataFrame:
+    """Compare category x priceflag grouped counts across Pandas and Polars."""
+    prices_pl = pl.read_csv(price_path, try_parse_dates=True)
+    assert prices_pl.height == len(prices_pd)
+
+    pd_counts = (
+        prices_pd.groupby(["category", "priceflag"])
+        .size()
+        .rename("records_pandas")
+        .reset_index()
+        .sort_values(["category", "priceflag"])
+        .reset_index(drop=True)
+    )
+    pl_counts = (
+        prices_pl.group_by(["category", "priceflag"])
+        .agg(pl.len().alias("records_polars"))
+        .sort(["category", "priceflag"])
+        .to_pandas()
+    )
+    assert pd_counts["records_pandas"].tolist() == pl_counts["records_polars"].tolist()
+    return pd_counts.assign(records_polars=pl_counts["records_polars"])
 
 
 def summarize_prices_by_unit(food: pd.DataFrame, table_dir: Path = TABLE_DIR) -> pd.DataFrame:
@@ -43,27 +96,14 @@ def summarize_prices_by_unit(food: pd.DataFrame, table_dir: Path = TABLE_DIR) ->
 
 def main() -> None:
     prices, _ = load_raw_tables()
+    reconciliation = build_filter_reconciliation(prices)
+    parity = compare_pandas_polars_counts(prices)
     food = filter_primary_retail_food(prices)
     unit_profile = summarize_prices_by_unit(food)
-    print(f"Filtered exact-actual retail food rows: {len(food):,}")
-    print("\nPrice summary by measurement unit (ETB; never pool across units):")
-    print(unit_profile.to_string(index=False))
-
-    # Quick check of adjacent-month % change spread by food category for Issue #3
-    ordered = food.sort_values(["market_id", "commodity_id", "unit", "date"]).copy()
-    ordered["month"] = ordered["date"].dt.to_period("M")
-    ordered["prev_month"] = ordered.groupby(["market_id", "commodity_id", "unit"])["month"].shift(1)
-    ordered["prev_price"] = ordered.groupby(["market_id", "commodity_id", "unit"])["price"].shift(1)
-    adj = ordered.loc[ordered["month"] == ordered["prev_month"] + 1].copy()
-    adj["pct_change"] = 100.0 * (adj["price"] / adj["prev_price"] - 1.0)
-    cat_vol = (
-        adj.groupby("category")["pct_change"]
-        .agg(pairs="count", median_pct="median", iqr_pct=lambda s: s.quantile(0.75) - s.quantile(0.25), pct_ge_10=lambda s: 100.0 * s.ge(10).mean())
-        .reset_index()
-        .sort_values("pairs", ascending=False)
-    )
-    print("\nAdjacent-month percentage-change spread by category:")
-    print(cat_vol.to_string(index=False))
+    print("FILTER RECONCILIATION")
+    print(reconciliation.to_string(index=False))
+    print(f"\nPolars vs Pandas grouped groups checked: {len(parity)}")
+    print("\nPrice summary by unit (rows):", len(unit_profile))
 
 
 if __name__ == "__main__":
