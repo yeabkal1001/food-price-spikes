@@ -63,8 +63,8 @@ def build_global_warehouse(raw_dir: Path, db_path: Path) -> duckdb.DuckDBPyConne
     raw_n = con.execute("SELECT count(*) FROM raw.wfp_prices").fetchone()[0]
     fact_n = con.execute("SELECT count(*) FROM dw.fact_prices").fetchone()[0]
     assert raw_n == fact_n, f"Row count mismatch: {raw_n} vs {fact_n}"
-    raw_sums = con.execute("SELECT round(sum(price), 2), round(sum(coalesce(usdprice, 0)), 2) FROM raw.wfp_prices").fetchone()
-    dw_sums = con.execute("SELECT round(sum(price), 2), round(sum(coalesce(usdprice, 0)), 2) FROM dw.fact_prices").fetchone()
+    raw_sums = con.execute("SELECT round(sum(CAST(price AS DECIMAL(24, 4))), 2), round(sum(CAST(coalesce(usdprice, 0) AS DECIMAL(24, 4))), 2) FROM raw.wfp_prices").fetchone()
+    dw_sums = con.execute("SELECT round(sum(CAST(price AS DECIMAL(24, 4))), 2), round(sum(CAST(coalesce(usdprice, 0) AS DECIMAL(24, 4))), 2) FROM dw.fact_prices").fetchone()
     assert raw_sums == dw_sums, f"Sum mismatch: {raw_sums} vs {dw_sums}"
 
     for tbl, pk in [

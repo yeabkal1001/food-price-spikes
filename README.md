@@ -1,53 +1,54 @@
-# Multi-Commodity Food Price Dynamics and One-Month-Ahead Forecasting Across Ethiopian Markets
+# Predicting Monthly Food Price Spikes in Global Markets Using Machine Learning
 
-**Course:** Knowledge Discovery and Data Mining (KDD) — **Mid-Project Checkpoint (~55%–60%)**  
-**Primary analysis:** Supervised regression for one-month-ahead food-price percentage-change forecasting  
-**Team Leader:** Yeabsira Kayel (0170/24)  
-**Team Members:**
-- Saliha Abdo (0159/24) — Source Data Exploration
-- Feven Workayehu (0126/24) — Star Schema & Data Warehouse
-- Hosana Endalkachew (0130/24) — EDA & Data Preparation
-- Enaya Hussien (0118/24) — Modeling & Evaluation
+**Course:** Knowledge Discovery & Data Mining (KDD) — Final Project  
+**Group Participants:**  
+- **Yeabsira Kayel (`0170/24`)** — Team Lead, Integration, Docs, QA  
+- **Saliha Abdo (`0159/24`)** — Source Data Exploration & Quality Audit  
+- **Feven Workayehu (`0126/24`)** — DuckDB Star Schema & OLAP Warehouse  
+- **Hosana Endalkachew (`0130/24`)** — EDA & Feature/Target Preparation  
+- **Enaya Hussien (`0118/24`)** — Classification Modeling, Validation & Evaluation  
 
-## Research Question
+---
 
-*Can historical price movements, commodity characteristics, market information, and seasonal patterns improve one-month-ahead food-price forecasts across Ethiopian markets compared with a no-change baseline, and how do forecast errors vary by market and commodity?*
+## Project Overview
 
-*(Project evolution note: Our submitted Dec 7 proposal framed this as binary spike classification. During initial auditing and EDA, the team observed sharp dispersion differences across food categories and measurement units, leading us to pivot provisionally to percentage-change regression. See `docs/scope_decision_log.md` and Issue #4 for rationale and pending instructor confirmation.)*
+This repository implements an end-to-end **Knowledge Discovery and Data Mining (KDD)** binary classification pipeline on the **World Food Programme (WFP) Global Food Prices Database (2015–2026)** (`3,668,967` observations across `96` countries, `4,629` markets, and `872` commodities in 12 annual CSVs).
 
-## Current Checkpoint Status (~55%–60%)
+The objective is to predict **whether a retail staple food commodity (`cereals and tubers`, `pulses and nuts`, `oil and fats`) in a given market will experience a monthly price spike (`>= +10%`) in the next calendar month (`t + 1`)**, using only strictly past price history, volatility, market-country momentum, and seasonality known at month `t`.
 
-- **Completed:** Source data audit (`66,125` rows, `327` markets), DuckDB 5-dimension star schema + 6 declared PKs + OLAP queries, sequential filtering (`66,125 -> 52,245`), Pandas/Polars parity check (`21/21`), unit-aware EDA plots, `>100%` price-jump audit (all retained), calendar-aligned target/lag prep (`41,650` adjacent pairs across `1,723` forecastable series), non-leakage unit tests (`6/6` passing), and locally executed checkpoint notebook through Section 6.
-- **Deferred to Sprint 2:** Expanding chronological cross-validation (`2021`–`Sep 2025`), model training (Persistence, Linear Regression, Decision Tree, Random Forest), locked `Oct 2025–Sep 2026` holdout evaluation, final report (`final_report.md`), and presentation slides. See `docs/checkpoint_status.md`.
+### Alignment with Course Scope (`01`–`04` Workflow)
+1. **Multi-File Integration & Source Audit (`raw` schema):** DuckDB glob ingestion + Polars lazy `scan_csv`, schema verification across 12 annual files (`464.85 MB`), missingness audit, currency-switch detection, and identifying the partial/anomalous 2026 tail (`2026-04` to `2026-12`).
+2. **Dimensional Modeling & OLAP (`dw` schema):** 4-step Kimball star schema in DuckDB (`dim_date`, `dim_market`, `dim_commodity`, `dim_unit`, `dim_price_type`, and `fact_prices`), declared primary keys, `ANTI JOIN` zero-orphan validation, sum reconciliation, and OLAP `ROLLUP`, `SLICE`, `DICE`, and `DRILL-DOWN` queries.
+3. **EDA & Leakage-Free Data Preparation:** Pandas vs. Polars validation, sequential KDD Stage-1 data selection cascade, category IQR dispersion analysis, currency-partitioned calendar-adjacent (`t -> t+1`) target construction, and strictly past-only features (`1m–12m` lags, volatility `cv6`, Market Relative Price Index, `admin1`/market-basket spillovers, and `fx_wedge_1m` local-vs-USD divergence).
+4. **Chronological Classification & Top-K Watchlist Triage:** Leakage-safe chronological splits (Train `2015–2022` `618,298` rows, Validation `2023–2024` `198,267` rows, untouched Holdout Test `2025–2026-03` `113,143` rows) comparing `DummyClassifier`, `LogisticRegression`, `DecisionTreeClassifier`, and `RandomForestClassifier` (fit on a `250,000`-row / `40.4%` subsample of Train; `0.805` ROC-AUC, `0.331` PR-AUC), plus Top-`10%`/`15%`/`20%` monthly watchlist capacity ranking (`34.3%–34.6%` precision at Top `10%`).
 
-## Data & Provenance
+---
 
-We use the **WFP Food Prices for Ethiopia** dataset from [Humanitarian Data Exchange (HDX)](https://data.humdata.org/dataset/wfp-food-prices-for-ethiopia) (`wfp_food_prices_eth.csv` and `wfp_markets_eth.csv`). Verified copies belong in `data/raw/` (excluded from Git via `.gitignore`). See `data/README.md` for SHA-256 digests and snapshot caveats (`2026-07-15` HDX metadata vs `2026-09-15` local snapshot).
+## Repository Contents
 
-## Setup & Checkpoint Verification
+- [`WFP_Global_Food_Price_Spikes_KDD.ipynb`](WFP_Global_Food_Price_Spikes_KDD.ipynb) — Complete, locally executed 76-cell modular KDD notebook (`51` code + `25` markdown, averaging `17.5` lines per code cell) with all saved outputs, validation assertions, and 8 embedded charts matching the professor's `01`–`04` teaching style.
+- [`WFP_Global_Food_Price_Spikes_Colab_Clean.ipynb`](WFP_Global_Food_Price_Spikes_Colab_Clean.ipynb) — Identical 76-cell unexecuted clean notebook (zero saved outputs or execution counts) with Google Colab PC upload (`UPLOAD_FROM_COMPUTER = True`), Google Drive, and `kagglehub` support.
+- [`reports/Final_Project_Report.md`](reports/Final_Project_Report.md) — Full written report covering Abstract, Introduction & Literature Review, EDA & Data Preparation, Implementation & Results, Insights & Recommendations, and Limitations & Next Steps.
+- [`reports/Presentation_Slides.md`](reports/Presentation_Slides.md) — Structured slide-by-slide deck for a 10-minute presentation + 5-minute Q&A.
+- `reports/figures/` — Generated EDA, overfitting, ROC/PR, confusion-matrix, threshold-scan, and feature-importance figures.
 
-Verified locally with Python `3.14.4`:
+---
 
-```powershell
-python -m pip install -r requirements.txt
-python -m src.source_audit
-python -m src.warehouse
-python -m src.eda_prep
-python -m src.target_prep
-python -m unittest discover -s tests -v
+## Dataset Setup (Local & Google Colab)
+
+**Source:** [Global Food Prices Database (WFP) on Kaggle](https://www.kaggle.com/datasets/abhishekgupta56447/global-food-prices-database-wfp) (`wfp_food_prices_global_2015.csv` through `wfp_food_prices_global_2026.csv`).
+
+### Running Locally
+```bash
+pip install -r requirements.txt
+# Ensure the 12 CSV files are in ../archive (1) or ./data/raw
+jupyter notebook WFP_Global_Food_Price_Spikes_KDD.ipynb
 ```
 
-To re-execute the checkpoint notebook locally:
-
-```powershell
-python -m nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=900 WFP_Multi_Commodity_Food_Price_Forecasting.ipynb
-```
-
-## Repository Map
-
-- `WFP_Multi_Commodity_Food_Price_Forecasting.ipynb` — executed mid-project notebook (Sections 1–6)
-- `docs/` — Dec 7 proposal (`topic_proposal.md`), scope pivot (`scope_decision_log.md`), `literature_review.md`, `modeling_protocol.md`, `checkpoint_status.md`
-- `data/` — HDX provenance (`README.md`), `STAR_SCHEMA.md`, and gitignored raw CSVs under `data/raw/`
-- `src/` — `source_audit.py`, `warehouse.py`, `eda_prep.py`, `target_prep.py`
-- `tests/` — `test_checkpoint.py`
-- `outputs/tables/` & `outputs/figures/` — audited tables and initial EDA figures
+### Running in Google Colab
+1. Open `WFP_Global_Food_Price_Spikes_KDD.ipynb` in Google Colab.
+2. Provide the dataset using any of three built-in paths in Cell 1:
+   - **Upload from your computer:** Set `UPLOAD_FROM_COMPUTER = True` in Cell 1 (or let the fallback prompt appear) and select either **`archive (1).zip`** or the **12 CSV files** directly.
+   - **Google Drive:** Mount Drive containing `archive (1)/wfp_food_prices_global_*.csv`.
+   - **Kaggle automatic download:** Leave `AUTO_DOWNLOAD_KAGGLE = True` so `kagglehub` pulls the dataset automatically.
+3. Click **Runtime -> Run all**. All helper functions are self-contained inside the notebook (zero external `src/` module imports required).
