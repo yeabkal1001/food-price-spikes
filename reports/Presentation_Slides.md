@@ -1,115 +1,86 @@
 # Predicting Monthly Food Price Spikes in Global Markets Using Machine Learning
-## Presentation Deck (10-Minute Talk + 5-Minute Q&A)
+## Presentation Outline (12 Clean Slides)
 
 ---
 
-### Slide 1 — Title & Team
-- **Title:** Predicting Monthly Food Price Spikes in Global Markets Using Machine Learning: A Classification Analysis of Historical WFP Food Prices (`2015–2026`)
-- **Course:** Knowledge Discovery & Data Mining (KDD) Final Project
-- **Group:** Yeabsira Kayel (`0170/24` — Team Lead), Saliha Abdo (`0159/24`), Feven Workayehu (`0126/24`), Hosana Endalkachew (`0130/24`), Enaya Hussien (`0118/24`)
-- **Speaker Note:** State our shift from monitoring spikes *after* they happen (reactive indicators) to forecasting next-month binary spike risk (`>= +10%`) one month ahead across global WFP markets.
+### Slide 1 - Title and Group Members
+- **Institution & Course:** BITS College | Knowledge Discovery and Data Mining (KDD)
+- **Title:** Predicting Monthly Food Price Spikes in Global Markets Using Machine Learning
+- **Subtitle:** A Classification Analysis of Historical World Food Programme Price Data (2015-2026)
+- **Group Members:** Yeabsira Kayel (`0170/24`), Saliha Abdo (`0159/24`), Feven Workayehu (`0126/24`), Hosana Endalkachew (`0130/24`), Enaya Hussien (`0118/24`)
 
 ---
 
-### Slide 2 — Business Context & Literature Motivation
-- **Why It Matters:** Sudden food inflation hurts household purchasing power first in low- and middle-income food markets.
-- **Monitoring Gap:** Institutional systems (**WFP ALPS**, **FAO FPMA**) detect anomalies once prices breach historical norms; anticipatory early warning requires **predictive classification (`t -> t+1`)**.
-- **Core Questions:**
-  1. Can 12 annual global CSVs integrate cleanly into a unit/currency-safe star schema?
-  2. How do volatility and spike frequencies vary across food categories and seasons?
-  3. Can class-scope classifiers beat a majority baseline on an untouched future `2025–2026` holdout?
+### Slide 2 - Abstract
+- **Goal:** Estimate whether a local market's retail staple food price will jump by 10% or more in the next calendar month (`t` to `t+1`).
+- **Data & Scope:** Audited 12 annual WFP CSV files (`3,668,967` rows across `96` countries), built a 6-table DuckDB star schema with unit and currency separation, and prepared `929,708` clean monthly pairs across `86` countries.
+- **Headline Result:** Random Forest reaches `0.805` ROC-AUC on untouched `2025-2026` holdout data, catching `57.2%` of future spikes at its tuned threshold and delivering `34.6%` precision on the Top-10% monthly watchlist.
 
 ---
 
-### Slide 3 — Multi-File Data Audit (`raw` Schema, `3.67M` Rows)
-- **Scale:** 12 annual files (`2015–2026`), **`464.85 MB`**, **`3,668,967` rows**, `96` countries, `4,629` markets, `872` commodities, `170` units, `83` currencies.
-- **Big Data Tooling:** Polars lazy `scan_csv` completed category aggregation in **`0.32s`** vs. **`5.68s`** for eager Pandas `concat`.
-- **4 Quality Catches:**
-  - `0` grain duplicates on `(date, market_id, commodity_id, unit, pricetype)` (`100%` stamped on the `15th`).
-  - `5,415` `usdprice` nulls isolated to `SOM/SLS` & `MDA/PRB` (local `price > 0` everywhere).
-  - **`7` multi-currency countries** (`ZWE`, `SOM`, `MDA`, etc.) → must partition series by `currency`.
-  - **Incomplete 2026 tail** after `2026-03-15` + **`3,030` `SYR`-only rows on `2026-12-15`** → cut off at `2026-03-15`.
+### Slide 3 - Introduction, Class Imbalance Framing & Literature Review
+- **Household Impact & Related Systems:** WFP ALPS and FAO FPMA monitor markets reactively after prices breach historical norms; one-month-ahead classification supports earlier triage.
+- **Class Imbalance Recognition (`~10%-12%` Spikes):** Spikes represent roughly 1 in 9 observations (`11.74%` overall, `9.87%` Holdout), so accuracy misleads and we pair `class_weight="balanced"` + threshold tuning with `Precision`, `Recall`, `F1`, `ROC-AUC`, and `PR-AUC`.
+- **Research Questions:** Warehouse integration across 12 CSVs, category/seasonal volatility patterns, out-of-time model performance (`2025-2026`), and practical analyst watchlists.
 
 ---
 
-### Slide 4 — DuckDB Star Schema & OLAP Validation (`dw` Schema)
-- **Kimball Design:** 5 Dimensions (`dim_date`, `dim_market`, `dim_commodity`, `dim_unit`, `dim_price_type`) + `dw.fact_prices`.
-- **100% Verification Passed:**
-  - `6/6` Primary Keys verified in `duckdb_constraints()`.
-  - `3,668,967` exact row reconciliation & exact `SUM(price)` (`45.60B`) / `SUM(usdprice)` (`36.23M`) parity.
-  - **`0` orphan foreign keys** via `ANTI JOIN` across all 5 dimensions.
-- **OLAP Rule:** Never average raw local prices across incompatible units or currencies—use observation counts and `KG`-only median `usdprice`.
+### Slide 4 - EDA and Source Data Audit (`12` CSVs, `464.85 MB`)
+- **Four Issues Caught:**
+  1. Five-column grain key `(date, market_id, commodity_id, unit, pricetype)` needed (`0` dupes vs. `926` `actual` collisions without `unit`).
+  2. `5,415` `usdprice` nulls isolated strictly to Somaliland (`SLS`) and Transnistria (`PRB`).
+  3. Seven countries switch currencies (`ZWE`, `SOM`, `MWI`, `MDA`, etc.) -> lags must partition by currency.
+  4. Coverage drops after `2026-03-15` -> clean temporal cut-off.
+- **Performance:** Polars lazy scan ran `17.8x` faster than Pandas (`0.32s` vs. `5.69s`) with exact `8/8` parity.
 
 ---
 
-### Slide 5 — Stage 1 Selection & Category Dispersion (`EDA`)
-- **Visuals:** `figures/fig1_data_selection_and_coverage.png` & `figures/fig2_category_dispersion_and_spike_rates.png`
-- **Filter Cascade:** `3.67M` raw → `2.51M` `actual` → `2.40M` `Retail` → `2.40M` `<= 2026-03-15` → `2.24M` food only → **`1,167,380` Core Dietary Staples**.
-- **Why Core Staples (`cereals & tubers`, `pulses & nuts`, `oil & fats`)?**
-  - `vegetables and fruits` has `14.30` pp monthly IQR (`22.29%` spikes), reflecting routine perishability.
-  - Core staples show coherent `3.04–6.07` pp IQR (`8.47%–13.75%` spikes) and keep **`929,708`** modeling pairs (`86` countries).
+### Slide 5 - DuckDB Star Schema and Validation
+- Six tables (`dw.dim_date`, `dw.dim_market`, `dw.dim_commodity`, `dw.dim_unit`, `dw.dim_price_type`, `dw.fact_prices`).
+- Verified `6/6` primary keys, `0` orphan foreign keys (`ANTI JOIN`), and exact fixed-point `DECIMAL(24,4)` totals matching raw sums (`45.60B` local, `36.23M` USD).
+- KG-only OLAP confirmed median cereal prices climbed `$0.66` to `$0.79/kg` across `2022-2025`.
 
 ---
 
-### Slide 6 — Leakage-Free Target & Past-Only Features
-- **Visuals:** `figures/fig3_seasonality_and_top_countries.png` & `figures/fig4_monthly_pct_change_distribution.png`
-- **Strict Calendar Adjacency:** Partition by `(market_id, commodity_id, unit, currency)`; require `date_diff('month', t, t+1) == 1` (`0` bridged gaps).
-- **Target:** `is_spike = 1` if `next_pct_change >= +10%` (`11.74%` overall).
-- **Past-Only Predictors (`21` numeric + `3` categorical):** `1m/2m/3m/6m/12m` lags (`NaN` preserved for train-only imputation), `cv6`, `ratio_ma6`, `z12_price`, `pos_in_12m_range`, expanding `past_spike_rate`, **`relative_price_index` (`price / national_avg_price`)**, **`admin1` & market-basket spillovers**, **`fx_wedge_1m` (`local - usd 1m%`)**, plus one-hot `target_month`, `category`, `countryiso3`.
+### Slide 6 - Why We Focused on Core Dietary Staples (`fig2`)
+- Sequential filter cascade (`3.67M` -> `2.51M` `actual` -> `2.40M` `Retail` -> `2.24M` food -> `1,167,380` Core Staples).
+- Fresh produce swings `14.30` pp IQR (`22.29%` spikes) on harvest seasons; Core Staples share tighter `3.04-6.07` pp IQR (`929,708` modeling pairs).
 
 ---
 
-### Slide 7 — Chronological Validation & Complexity Control
-- **Visual:** `figures/fig5_decision_tree_depth_overfitting.png`
-- **No Random Splitting:**
-  - **Train (`<= 2022`):** `618,298` rows (`12.20%` spikes)
-  - **Validation (`2023–2024`):** `198,267` rows (`11.34%` spikes)
-  - **Holdout Test (`2025–2026-03`):** `113,143` rows (`9.87%` spikes)
-- **Overfitting Check:** Decision Tree depth scan (`[2..12]`) peaks cleanly on Validation at **`max_depth = 8`** (`Train AUC = 0.7787`, `Val AUC = 0.7632`), after which deeper trees overfit (`depth=12`: `0.8034` vs `0.7544`).
+### Slide 7 - Target Definition and Past-Only Features (`fig4`)
+- Exact 1-month calendar pairs without bridged gaps (`11.74%` spikes); older missing lags kept as `NaN` for train-only imputation inside pipelines.
+- Four feature groups observed at month `t`: own lags and 6-month volatility, relative local-to-national price index, province/basket/national spillovers, and local-vs-USD difference + calendar month.
 
 ---
 
-### Slide 8 — Final Holdout Test Results (`2025–2026-03`)
-- **Visual:** `figures/fig6_roc_and_pr_curves.png`
-
-| Model | Val Th | Accuracy | Precision | Recall | F1 | ROC-AUC | PR-AUC |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `Baseline (always stable)` | 0.50 | 0.901 | 0.000 | 0.000 | 0.000 | 0.500 | 0.099 |
-| `Logistic regression` | 0.60 | 0.774 | 0.237 | 0.584 | 0.337 | 0.767 | 0.263 |
-| `Decision tree (depth 8)` | 0.65 | 0.812 | 0.265 | 0.511 | 0.349 | 0.784 | 0.286 |
-| **`Random forest`** | **0.60** | **0.804** | **0.269** | **0.572** | **0.366** | **0.805** | **0.331** |
-
-- **Takeaway:** Majority baseline gets `90.1%` accuracy by missing **100% of spikes**; Random Forest reaches **`0.805` ROC-AUC** and **3.3× PR-AUC lift (`0.331` vs. `0.099`)** with `-0.012` generalization gap.
+### Slide 8 - Chronological Validation, Imbalance Handling & Overfitting Check (`fig5`)
+- Strict forward split: Train `<= 2022` (`618,298` rows, `12.2%` spikes), Validation `2023-2024` (`198,267` rows, `11.3%`), Holdout `2025-2026` (`113,143` rows, `9.9%`).
+- **Imbalance & Tuning:** Applied `class_weight="balanced"` (~8.2x minority weighting without synthetic SMOTE leakage), selected `max_depth = 8` on Validation (`0.7632` peak AUC before overfitting past depth 8), and tuned probability thresholds (`0.60`/`0.65`) strictly on Validation.
 
 ---
 
-### Slide 9 — Threshold Calibration & Top-K Watchlist Triage
-- **Visual:** `figures/fig7_confusion_matrices_and_thresholds.png`
-- **Threshold Scan (`th=0.60`):** Catches **`57.2%` of real spikes** (`Precision = 0.269`, `F1 = 0.366`) one month ahead.
-- **Top-K Monthly Capacity Watchlist (Holdout):**
-  - **Top 10%** (`11,307` alerts): **`34.3%` precision** (**3.5× lift**), `34.7%` recall.
-  - **Top 15%** (`16,963` alerts): **`30.1%` precision**, `45.7%` recall (`F1 = 0.363`).
-  - **Top 20%** (`22,623` alerts): **`27.1%` precision**, `54.9%` recall (`F1 = 0.363`).
+### Slide 9 - Holdout Model Comparison (`N = 113,143`)
+- `Baseline (always stable)`: `0.901` accuracy, `0.000` recall/F1, `0.500` ROC-AUC, `0.099` PR-AUC.
+- `Logistic Regression`: `0.767` ROC-AUC, `0.263` PR-AUC, `0.337` F1.
+- `Decision Tree (depth 8)`: `0.784` ROC-AUC, `0.286` PR-AUC, `0.349` F1.
+- `Random Forest (n=100, d=12)`: **`0.805` ROC-AUC, `0.331` PR-AUC, `0.572` recall, `0.366` F1 (`-0.012` overfit gap; Colab check `0.805` AUC / `0.367` F1)**, outperforming every simpler model across ranking and F1.
 
 ---
 
-### Slide 10 — What Drives Spikes & Geographic Generalization
-- **Visual:** `figures/fig8_feature_importance_and_region_perf.png`
-- **Top Drivers (`Random Forest`):** `cv6` (`12.6%`), `national_comm_lag1_pct` (`12.0%`), `relative_price_index` (`9.4%`), and `country_same_month_spike_rate` (`9.4%`) lead split importance.
-- **Category & Severe-Shock Sensitivity:** Strong holdout AUC across `oil & fats` (`0.831`), `cereals & tubers` (`0.805`), `pulses & nuts` (`0.774`), and **`0.828` ROC-AUC** on severe `>= +15%` shocks.
-- **Top-10 Alerts:** **9 out of 10** highest-probability Holdout alerts (`0.899–0.908`) experienced genuine surges (`+22.9%` to `+2300.0%`).
+### Slide 10 - Monthly Watchlists and Threshold Trade-Offs (`fig7`)
+- **Top 10% Watchlist:** `11,307` pairs -> `34.6%` precision (`3.5x` base rate) & `35.0%` recall.
+- **Top 15% Watchlist:** `16,963` pairs -> `30.1%` precision & `45.7%` recall (`0.362` F1).
+- **Tuned Cutoff (`0.60`):** `57.2%` recall (`6,391` true alerts caught vs `0` for baseline) at `26.9%` precision (`0.366` F1).
 
 ---
 
-### Slide 11 — Insights & Recommendations ("So What")
-1. **Use Top-K Watchlists for Finite Capacity:** Inspecting just the **Top 10%–15%** highest-risk series each month captures `35%–46%` of upcoming spikes at `30%–35%` precision a full month ahead of reactive alerts.
-2. **Track National & Regional Spillovers (`admin1 -> country`):** Multi-market commodity acceleration (`national_comm_lag1_pct`) and relative price ratios (`relative_price_index`) strongly anticipate next-month surges.
-3. **Never Pool Currencies or Units:** Currency-partitioned (`market, commodity, unit, currency`) pipelines eliminate artificial spikes during FX transitions.
+### Slide 11 - Key Drivers and Real Holdout Alerts
+- Top drivers: 6-month volatility (`12.6%`), national commodity trend (`12.5%`), country seasonal history (`9.3%`), and relative price index (`9.1%`).
+- **10 out of 10** highest-probability Holdout alerts (`0.898-0.903`) spiked next month (`+12.50%` ZMB Beans, `+1,096.05%` CAF Groundnuts, `+108.33%` ETH Vegetable Oil, `+159.07%` TCD Maize).
 
 ---
 
-### Slide 12 — Honest Limitations, Next Steps & Q&A
-- **Limitation 1 (Price-Only Ceiling):** Without exogenous shocks (drought/NDVI, conflict events, FX devaluations, fuel hikes), Holdout precision sits at `26.9%` (`th=0.60`) / `34.3%` (Top-10%) because sudden external triggers aren't in historical prices.
-- **Limitation 2 (Sparse Countries & 2026 Tail):** Very-low-spike countries (`GMB 1.9%`, `IDN 0.7%`) remain harder to calibrate (`IDN` reached `0.780` ROC-AUC); reporting drops after `2026-03`.
-- **Limitation 3 (Random Forest Subsample):** Trained on a reproducible `250,000`-row sample (`40.4%` of the `618,298` training set) to keep Colab fast and memory-safe.
-- **Next Steps:** Join satellite rainfall/NDVI, exchange-rate indices, and conflict alerts onto `(date_key, market_key)` and monitor monthly drift post-deployment.
+### Slide 12 - Insights, Recommendations, Limitations and Next Steps
+- **Insights (So-What):** Use Top-10% watchlists for tight analyst budgets or `0.60` threshold for broader warning triage one month ahead of reactive alerts; isolate units and currencies cleanly.
+- **Limitations & Next Steps:** Price-only features miss external droughts, conflict, and sudden FX drops; `2026` coverage falls after March; RF used a `250k` (`40.4%`) Train subsample for Colab RAM; join CHIRPS rainfall/NDVI, ACLED conflict, and FX rates onto `(date_key, market_key)` next.
